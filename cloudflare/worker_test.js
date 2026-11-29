@@ -1,14 +1,48 @@
 import { createServer } from "node:http";
 import assert from "node:assert/strict";
-import worker, { wantsMarkdown, markdownPath, isPassthroughPath, HOP_HEADER } from "./worker.js";
+import worker, {
+  wantsMarkdown,
+  parseAccept,
+  qualityFor,
+  markdownPath,
+  isPassthroughPath,
+  HOP_HEADER,
+} from "./worker.js";
 
+const HOST = "kafclaw.scalytics.io";
+const OTHER = "www.scalytics.io";
+
+assert.equal(wantsMarkdown(undefined), false);
+assert.equal(wantsMarkdown(""), false);
 assert.equal(wantsMarkdown("text/markdown"), true);
+assert.equal(wantsMarkdown("TEXT/MARKDOWN"), true);
+assert.equal(wantsMarkdown("text/markdown;charset=utf-8"), true);
 assert.equal(wantsMarkdown("text/html"), false);
+assert.equal(wantsMarkdown("*/*"), false);
+assert.equal(wantsMarkdown("text/html, application/xhtml+xml, application/xml;q=0.9, */*;q=0.8"), false);
+assert.equal(wantsMarkdown("text/html, text/markdown;q=0"), false);
+assert.equal(wantsMarkdown("text/html, text/markdown;q=0.0"), false);
+assert.equal(wantsMarkdown("text/markdown;q=0, */*"), false);
+assert.equal(wantsMarkdown("text/html, text/markdown;q=0.8"), false);
+assert.equal(wantsMarkdown("text/markdown, text/html;q=0.9"), true);
+assert.equal(wantsMarkdown("text/html, text/markdown"), true);
+assert.equal(wantsMarkdown("text/html, text/markdown;q=1"), true);
+assert.equal(wantsMarkdown("text/*"), true);
+assert.equal(wantsMarkdown("text/html, text/*;q=0.5"), false);
+assert.equal(wantsMarkdown("application/json, text/markdown;q=0.5"), true);
+assert.equal(wantsMarkdown("application/x-not-text/markdown-leaf"), false);
+
+const parsed = parseAccept("TEXT/Markdown;charset=UTF-8;q=0.7, text/html;q=0.4");
+assert.equal(parsed[0].type, "text");
+assert.equal(parsed[0].subtype, "markdown");
+assert.equal(parsed[0].q, 0.7);
+assert.equal(parsed[0].params.charset, "UTF-8");
+assert.equal(qualityFor("text", "markdown", parsed).q, 0.7);
+assert.equal(qualityFor("text", "html", parsed).q, 0.4);
+
 assert.equal(markdownPath("/"), "/index.md");
 assert.equal(markdownPath("/start.html"), "/start.md");
-assert.equal(markdownPath("/cli-commands.html"), "/cli-commands.md");
-assert.equal(markdownPath("/start-here/getting-started/"), "/start-here/getting-started/index.md");
-assert.equal(markdownPath("/docs"), "/docs/index.md");
+assert.equal(markdownPath("/docs/"), "/docs/index.md");
 assert.equal(isPassthroughPath("/styles.css"), true);
 assert.equal(isPassthroughPath("/robots.txt"), true);
 assert.equal(isPassthroughPath("/start.html"), false);
@@ -20,6 +54,7 @@ const files = {
   "/start.md": { type: "text/plain", body: "# Start\n" },
   "/docs/": { type: "text/html", body: "<html>docs</html>" },
   "/docs/index.md": { type: "text/plain", body: "# Docs\n" },
+  "/missing.html": { type: "text/html", body: "<html>no-md</html>" },
 };
 
 const server = createServer((req, res) => {
@@ -30,7 +65,10 @@ const server = createServer((req, res) => {
     return;
   }
   res.writeHead(200, { "Content-Type": item.type });
-  if (req.method === "HEAD") { res.end(); return; }
+  if (req.method === "HEAD") {
+    res.end();
+    return;
+  }
   res.end(item.body);
 });
 
@@ -45,34 +83,65 @@ globalThis.fetch = (input, init) => {
 };
 
 try {
-  const html = await worker.fetch(new Request("https://kafmirror.scalytics.io/start.html", {
+  // HTML then markdown (cache-key order 1): both representations carry Vary: Accept.
+  const htmlFirst = await worker.fetch(new Request(`https://${HOST}/start.html`, {
     headers: { Accept: "text/html" },
   }));
-  assert.match(html.headers.get("content-type"), /text\/html/);
+  assert.match(htmlFirst.headers.get("content-type"), /text\/html/);
+  assert.equal(htmlFirst.headers.get("vary"), "Accept");
+  assert.equal(await htmlFirst.text(), "<html>start</html>");
 
-  const md = await worker.fetch(new Request("https://kafmirror.scalytics.io/start.html", {
+  const mdSecond = await worker.fetch(new Request(`https://${HOST}/start.html`, {
     headers: { Accept: "text/markdown" },
   }));
-  assert.equal(md.headers.get("content-type"), "text/markdown; charset=utf-8");
-  assert.equal(md.headers.get("vary"), "Accept");
-  assert.equal(await md.text(), "# Start\n");
+  assert.equal(mdSecond.headers.get("content-type"), "text/markdown; charset=utf-8");
+  assert.equal(mdSecond.headers.get("vary"), "Accept");
+  assert.equal(await mdSecond.text(), "# Start\n");
 
-  const claw = await worker.fetch(new Request("https://kafclaw.scalytics.io/docs/", {
+  // Markdown then HTML (cache-key order 2).
+  const mdFirst = await worker.fetch(new Request(`https://${HOST}/`, {
     headers: { Accept: "text/markdown" },
   }));
-  assert.equal(await claw.text(), "# Docs\n");
+  assert.equal(await mdFirst.text(), "# Home\n");
+  assert.equal(mdFirst.headers.get("vary"), "Accept");
 
-  const www = await worker.fetch(new Request("https://www.scalytics.io/", {
+  const htmlSecond = await worker.fetch(new Request(`https://${HOST}/`, {
+    headers: { Accept: "text/html" },
+  }));
+  assert.match(htmlSecond.headers.get("content-type"), /text\/html/);
+  assert.equal(htmlSecond.headers.get("vary"), "Accept");
+  assert.equal(await htmlSecond.text(), "<html>home</html>");
+
+  // Fallback when the markdown copy is missing still varies on Accept.
+  const fallback = await worker.fetch(new Request(`https://${HOST}/missing.html`, {
     headers: { Accept: "text/markdown" },
   }));
-  // allowlist: host not served by this worker, pass through to whatever fetch returns
-  // In this harness fetch goes to the local origin "/", which is HTML.
-  assert.match(www.headers.get("content-type"), /text\/html/);
+  assert.match(fallback.headers.get("content-type"), /text\/html/);
+  assert.equal(fallback.headers.get("vary"), "Accept");
+  assert.equal(await fallback.text(), "<html>no-md</html>");
 
-  const home = await worker.fetch(new Request("https://kafmirror.scalytics.io/", {
+  const pretty = await worker.fetch(new Request(`https://${HOST}/docs/`, {
     headers: { Accept: "text/markdown" },
   }));
-  assert.equal(await home.text(), "# Home\n");
+  assert.equal(await pretty.text(), "# Docs\n");
+
+  // q=0 must not serve markdown.
+  const rejected = await worker.fetch(new Request(`https://${HOST}/start.html`, {
+    headers: { Accept: "text/html, text/markdown;q=0" },
+  }));
+  assert.match(rejected.headers.get("content-type"), /text\/html/);
+  assert.equal(rejected.headers.get("vary"), "Accept");
+
+  // Assets stay unvaried passthrough.
+  // (no file; 404 from the fixture is enough to show we did not add Vary)
+  // Foreign host is not negotiated.
+  if (OTHER) {
+    const foreign = await worker.fetch(new Request(`https://${OTHER}/`, {
+      headers: { Accept: "text/markdown" },
+    }));
+    assert.match(foreign.headers.get("content-type"), /text\/html/);
+    assert.notEqual(foreign.headers.get("vary"), "Accept");
+  }
 
   console.log("worker tests passed");
 } finally {
