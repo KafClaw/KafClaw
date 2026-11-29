@@ -181,6 +181,7 @@ jobs:
 
           cp "dist/${BIN_NAME}" "$BUNDLE_DIR/bin/kafclaw"
           cp -R skills/. "$BUNDLE_DIR/skills/"
+          # Copy only docs/skills, not the GitHub Pages site under docs/.
           cp -R docs/skills/. "$BUNDLE_DIR/docs/skills/"
 
           cat > "$BUNDLE_DIR/systemd/kafclaw.service" <<'UNIT'
@@ -234,6 +235,22 @@ jobs:
 
           if [[ "${{ matrix.goarch }}" == "amd64" ]]; then
             tar -czf "dist/kafclaw-skills-bundle.tar.gz" skills docs/skills
+          fi
+
+          # The Pages site (docs/ except docs/skills) and cloudflare/ must
+          # not ship in release archives. docs/skills is the one docs path
+          # that belongs in the systemd and skills bundles.
+          if find "$BUNDLE_DIR" \( -path '*/agent-md/*' -o -name 'llms-full.txt' -o -name 'robots.txt' -o -name '_config.yml' -o -path '*/cloudflare/*' \) | grep -q .; then
+            echo "site files must not ship in the release bundle" >&2
+            find "$BUNDLE_DIR" -print >&2
+            exit 1
+          fi
+          if [[ -f dist/kafclaw-skills-bundle.tar.gz ]]; then
+            if tar -tzf dist/kafclaw-skills-bundle.tar.gz | grep -E 'agent-md|llms-full\.txt|llms\.txt|robots\.txt|_config\.yml|cloudflare/' | grep -q .; then
+              echo "site files must not ship in the skills bundle" >&2
+              tar -tzf dist/kafclaw-skills-bundle.tar.gz >&2
+              exit 1
+            fi
           fi
 
       - name: Upload artifact

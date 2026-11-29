@@ -1,0 +1,9 @@
+# The GitHub Pages site and the Cloudflare Worker are not used in the
+# image. The builder compiles the Go module; the runtime stage only
+# copies the binary, web/, and scripts/docker-entrypoint.sh.
+# docs/skills/ is a release-bundle path, not an image path.
+docs
+cloudflare
+CNAME
+.git
+.github

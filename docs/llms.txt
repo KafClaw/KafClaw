@@ -4,6 +4,8 @@
 
 KafClaw runs in four modes: standalone (no Kafka), group, full (group plus orchestrator) and headless (server with token auth). Any process that can produce and consume the JSON envelopes can join a group.
 
+Markdown copies of the key pages live next to the HTML (for example [/index.md](https://kafclaw.scalytics.io/index.md) and [/start-here/getting-started/index.md](https://kafclaw.scalytics.io/start-here/getting-started/index.md)). Or request the HTML URL with Accept: text/markdown once the Cloudflare Worker route is attached. Full text: [llms-full.txt](https://kafclaw.scalytics.io/llms-full.txt). Sitemap: [sitemap.xml](https://kafclaw.scalytics.io/sitemap.xml).
+
 ## Docs
 
 - [Home](https://kafclaw.scalytics.io/): Overview, deployment modes and ecosystem

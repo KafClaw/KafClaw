@@ -5,6 +5,15 @@
 <link rel="icon" type="image/png" href="{{ seo_image | relative_url }}">
 <link rel="apple-touch-icon" href="{{ seo_image | relative_url }}">
 
+
+{% if page.url == '/' %}
+<link rel="alternate" type="text/markdown" href="{{ '/index.md' | relative_url }}">
+{% else %}
+<link rel="alternate" type="text/markdown" href="{{ page.url | append: 'index.md' | relative_url }}">
+{% endif %}
+<link rel="alternate" type="text/plain" title="LLM content index" href="{{ '/llms.txt' | absolute_url }}">
+
+
 <script type="application/ld+json">
 {
   "@context": "https://schema.org",
