@@ -1,0 +1,14 @@
+# The GitHub Pages site and the Cloudflare Worker must not appear in
+# `git archive` output or in the Source code zip/tar that GitHub attaches
+# to a release. docs/skills/ is part of the product skills bundle
+# (see .github/workflows/release.yml) and stays in those archives.
+#
+# `docs/*` is first-level only so we can turn export-ignore back off for
+# docs/skills/. A `docs/**` rule would skip the whole tree and the
+# exception would never apply.
+docs/* export-ignore
+docs/skills -export-ignore
+docs/skills/** -export-ignore
+cloudflare export-ignore
+cloudflare/** export-ignore
+CNAME export-ignore
