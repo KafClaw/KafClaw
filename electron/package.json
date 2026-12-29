@@ -24,7 +24,7 @@
     "vue-router": "^5.7.1"
   },
   "devDependencies": {
-    "@vitejs/plugin-vue": "^6.1.1",
+    "@vitejs/plugin-vue": "^6.1.2",
     "concurrently": "^10.1.0",
     "electron": "^45.8.2",
     "electron-builder": "^26.18.0",
